@@ -53,6 +53,10 @@ python3 tools/build_fonts.py
 ```
 > 若某句沒有對應音檔，播放器會自動改用瀏覽器內建語音念出，不會中斷。
 
+### Allan 的聲音
+預設播放 Allan 本人聲音（AI 合成，由 allan-voice-tools 產生），控制列「Allan：本人聲音 ⇄」可切換成雲哲；網址加 `?v=yunjhe` 直接用雲哲。
+改過的台詞還沒有本人聲音時，自動用雲哲。`export_video.js` 重新輸出 MP4 時會使用本人聲音；目前 `video/` 的 MP4 仍是雲哲。
+
 ## 檔案結構
 ```
 course/                 ← 部署這個資料夾即可
@@ -61,7 +65,8 @@ course/                 ← 部署這個資料夾即可
 ├─ js/course-data.js    課程腳本、畫面資料（主要編輯檔）
 ├─ js/audio-manifest.js 配音對照表（自動產生）
 ├─ js/player.js         播放引擎
-├─ audio/*.mp3          配音（自動產生）
+├─ audio/*.mp3          配音（自動產生；Allan 的句子是雲哲版）
+├─ audio/allan/         Allan 本人聲音，檔名與雲哲版相同，manifest.js 是清單與秒數
 ├─ assets/img/          講師／助教半身去背圖與表情頭像
 └─ assets/fonts/        自架字型（不需連外網）
 tools/

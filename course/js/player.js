@@ -2,7 +2,19 @@
 (function () {
   'use strict';
   const C = window.COURSE;
-  const M = window.AUDIO_MANIFEST || {};
+  // 配音：BASE 是雲哲／阿拉蕾原檔；OWN 是 Allan 本人聲音（audio/allan/），可切換，沒有本人檔的句子用雲哲
+  const BASE = window.AUDIO_MANIFEST || {};
+  const OWN = window.AUDIO_ALLAN || {};
+  const VOICE_STORE = 'secAwareness.voice';
+  let voice = new URLSearchParams(location.search).get('v');
+  if (voice !== 'allan' && voice !== 'yunjhe') { try { voice = localStorage.getItem(VOICE_STORE); } catch (e) { voice = null; } }
+  if (voice !== 'yunjhe') voice = 'allan';
+  let M = {};
+  const pickManifest = () => {
+    M = {};
+    Object.keys(BASE).forEach((k) => { M[k] = (voice === 'allan' && OWN[BASE[k].f]) || BASE[k]; });
+  };
+  pickManifest();
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const NAMES = { L: '講師 Allan', A: '助教 阿拉蕾' };
@@ -35,7 +47,7 @@
   /* ---------- 時間軸 ---------- */
   const lineDur = (l) => (M[l.key] ? M[l.key].d : Math.max(2.5, (l.say || l.t).length / 4.6));
   const GAP = 0.35;
-  C.chapters.forEach((ch) => {
+  const buildTimeline = () => C.chapters.forEach((ch) => { // 兩種聲音長度不同，切換時要重算
     let t = 0;
     ch.flat = [];
     ch.scenes.forEach((sc, si) => sc.lines.forEach((l, li) => {
@@ -44,6 +56,7 @@
     }));
     ch.total = t;
   });
+  buildTimeline();
   const fmt = (s) => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   const chapter = () => C.chapters[st.ci];
   const scene = () => chapter().scenes[st.si];
@@ -372,13 +385,27 @@
       $('btnResume').onclick = () => start(p.ci, p);
     }
   }
-  $('totalMin').textContent = Math.round(C.chapters.reduce((a, c) => a + c.total, 0) / 60);
+  const showTotal = () => { $('totalMin').textContent = Math.round(C.chapters.reduce((a, c) => a + c.total, 0) / 60); };
+  showTotal();
 
   /* ---------- 控制 ---------- */
   $('btnPlay').onclick = togglePlay;
   $('btnPrev').onclick = () => { if (!st.started) return; goLine(-1); };
   $('btnNext').onclick = () => { if (!st.started) return; goLine(1); };
   $('speed').onchange = (e) => { st.rate = +e.target.value; audio.playbackRate = st.rate; };
+  const showVoice = () => { $('btnVoice').textContent = `Allan：${voice === 'allan' ? '本人聲音' : '雲哲'} ⇄`; };
+  $('btnVoice').hidden = !Object.keys(OWN).length;
+  showVoice();
+  $('btnVoice').onclick = () => {
+    voice = voice === 'allan' ? 'yunjhe' : 'allan';
+    try { localStorage.setItem(VOICE_STORE, voice); } catch (e) { /* 無痕模式 */ }
+    pickManifest(); buildTimeline(); showVoice(); showTotal(); renderMenu();
+    if (!st.started) return;
+    stopAll();
+    audio.onerror = null; audio.removeAttribute('src'); // 用新聲音從這一句開頭重念
+    renderMarks();
+    playCurrent();
+  };
   $('btnCC').onclick = () => { st.cc = !st.cc; $('btnCC').classList.toggle('on', st.cc); $('subtitle').classList.toggle('off', !st.cc); };
   $('btnFull').onclick = () => {
     const el = $('app');
