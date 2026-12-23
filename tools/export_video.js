@@ -12,7 +12,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) {
@@ -21,7 +21,7 @@ try { ({ chromium } = require('playwright')); } catch (e) {
 
 const ROOT = path.resolve(__dirname, '..');
 const COURSE = path.join(ROOT, 'course');
-const OUT = path.join(ROOT, 'video');
+const OUT = process.env.VIDEO_OUT ? path.resolve(process.env.VIDEO_OUT) : path.join(ROOT, 'video'); // 同時錄多章時，每個程序用不同的 VIDEO_OUT
 const TMP = path.join(OUT, '.tmp');
 
 global.window = {};
@@ -70,26 +70,16 @@ async function recordChapter(browser, ci) {
   await Promise.all(writes);
   await ctx.close();
 
-  // 影格清單（可變影格時間）→ 固定 30fps
+  // 可變影格時間 → 固定 30fps：每個時間點取當時最新的一格，直接餵給 ffmpeg
+  // （不用 concat 清單：部分 ffmpeg 版本會把很短的影格拉長，畫面越來越慢於聲音）
+  const FPS = 30;
   const start = t0;
-  const list = [];
   const usable = frames.filter((f) => f.t <= tEnd);
-  let first = usable.findIndex((f) => f.t >= start);
-  if (first > 0) first -= 1; else first = 0;
-  const seq = usable.slice(first);
-  seq.forEach((f, k) => {
-    const from = Math.max(f.t, start);
-    const to = k + 1 < seq.length ? seq[k + 1].t : tEnd;
-    if (to <= from) return;
-    list.push(`file '${f.file}'`, `duration ${((to - from) / 1000).toFixed(4)}`);
-  });
-  list.push(`file '${seq[seq.length - 1].file}'`);
-  const listFile = path.join(dir, 'frames.txt');
-  fs.writeFileSync(listFile, 'ffconcat version 1.0\n' + list.join('\n') + '\n');
+  const total = Math.round((tEnd - start) / 1000 * FPS);
 
   // 配音：每句依開始時間延遲後混音
   const clips = log.filter((l) => l.f);
-  const args = ['-y', '-f', 'concat', '-safe', '0', '-i', listFile];
+  const args = ['-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', 'pipe:0'];
   clips.forEach((c) => args.push('-i', path.join(COURSE, c.f)));
   const filters = clips.map((c, k) => {
     const ms = Math.max(0, Math.round(c.t - start));
@@ -98,9 +88,24 @@ async function recordChapter(browser, ci) {
   filters.push(clips.map((_, k) => `[a${k}]`).join('') + `amix=inputs=${clips.length}:normalize=0:dropout_transition=0,apad[aout]`);
   const out = path.join(OUT, name + '.mp4');
   args.push('-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[aout]',
-    '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-tune', 'animation', '-crf', '25',
+    '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-tune', 'animation', '-crf', '25',
     '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', out);
-  execFileSync('ffmpeg', args, { stdio: ['ignore', 'ignore', 'inherit'] });
+  const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'inherit'] });
+  const finished = new Promise((ok, fail) => {
+    ff.on('error', fail);
+    ff.stdin.on('error', () => {}); // 失敗原因由結束代碼回報
+    ff.on('close', (code) => (code ? fail(new Error('ffmpeg 結束代碼 ' + code)) : ok()));
+  });
+  (async () => {
+    let k = 0, cur = -1, buf = null;
+    for (let n = 0; n < total && !ff.stdin.destroyed; n++) {
+      while (k + 1 < usable.length && usable[k + 1].t <= start + n * 1000 / FPS) k++;
+      if (k !== cur) { buf = fs.readFileSync(usable[k].file); cur = k; }
+      if (!ff.stdin.write(buf)) await Promise.race([new Promise((ok) => ff.stdin.once('drain', ok)), finished.catch(() => {})]);
+    }
+    ff.stdin.end();
+  })();
+  await finished;
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(`✔ ${out}  (${((tEnd - start) / 60000).toFixed(1)} 分鐘)`);
 }

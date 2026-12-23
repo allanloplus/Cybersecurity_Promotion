@@ -55,7 +55,7 @@ python3 tools/build_fonts.py
 
 ### Allan 的聲音
 預設播放 Allan 本人聲音（AI 合成，由 allan-voice-tools 產生），控制列「Allan：本人聲音 ⇄」可切換成雲哲；網址加 `?v=yunjhe` 直接用雲哲。
-改過的台詞還沒有本人聲音時，自動用雲哲。`export_video.js` 重新輸出 MP4 時會使用本人聲音；目前 `video/` 的 MP4 仍是雲哲。
+改過的台詞還沒有本人聲音時，自動用雲哲。`video/` 的 MP4 也是本人聲音（`export_video.js` 預設使用本人聲音輸出）。
 
 ## 檔案結構
 ```
